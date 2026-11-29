@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Environment & local data
+.env
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & temp
+*.log
+tmp/

@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{{ "Sign In" if mode == "login" else "Create Account" }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+  <div class="card">
+    <div class="page-header" style="margin-bottom: 1rem;">
+      <div>
+        <h1 class="page-title" style="font-size: 1.45rem;">
+          {{ "Welcome back" if mode == "login" else "Create your account" }}
+        </h1>
+        <p class="page-subtitle">
+          Automate product video storage, scheduling, and YouTube publishing.
+        </p>
+      </div>
+    </div>
+
+    {% if oauth_error %}
+    <div class="alert alert-danger" role="alert">{{ oauth_error }}</div>
+    {% endif %}
+
+    <div id="auth-error" class="alert alert-danger" role="alert" style="display: none;"></div>
+
+    <form id="auth-form">
+      {% if mode == "register" %}
+      <div class="form-group">
+        <label for="full_name">Full Name</label>
+        <input id="full_name" name="full_name" type="text" required minlength="2" maxlength="120" autocomplete="name" placeholder="Alex Rivera" />
+      </div>
+      {% endif %}
+
+      <div class="form-group">
+        <label for="email">Email Address</label>
+        <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@company.com" />
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required minlength="8" autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}" placeholder="At least 8 characters" />
+      </div>
+
+      <div class="btn-row" style="margin-top: 1rem;">
+        <button id="auth-submit" type="submit" class="btn" style="flex: 1;">
+          {{ "Sign In" if mode == "login" else "Create Account" }}
+        </button>
+      </div>
+    </form>
+
+    {% if mode == "login" and demo_mode %}
+    <div class="alert alert-info" style="margin-top: 1rem; margin-bottom: 0;">
+      <strong>Local Demo Account:</strong>
+      If you ran <code>python -m app.seed</code>, you can explore immediately with
+      <code>demo@example.com</code> / <code>DemoPass123!</code>.
+      <div style="margin-top: 0.55rem;">
+        <button id="fill-demo-btn" type="button" class="btn btn-secondary btn-sm">Fill Demo Credentials</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <p class="hint" style="margin-top: 1.15rem; text-align: center;">
+      {% if mode == "login" %}
+        Need an account? <a href="/register?next={{ next_url | urlencode }}">Register here</a>
+      {% else %}
+        Already registered? <a href="/login?next={{ next_url | urlencode }}">Sign in</a>
+      {% endif %}
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const mode = {{ mode | tojson }};
+  const nextUrl = {{ next_url | tojson }};
+  const form = document.getElementById("auth-form");
+  const errBox = document.getElementById("auth-error");
+  const submitBtn = document.getElementById("auth-submit");
+  const fillBtn = document.getElementById("fill-demo-btn");
+
+  if (fillBtn) {
+    fillBtn.addEventListener("click", () => {
+      document.getElementById("email").value = "demo@example.com";
+      document.getElementById("password").value = "DemoPass123!";
+    });
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errBox.style.display = "none";
+    submitBtn.disabled = true;
+
+    const payload = {
+      email: document.getElementById("email").value,
+      password: document.getElementById("password").value,
+    };
+    if (mode === "register") {
+      payload.full_name = document.getElementById("full_name").value;
+    }
+
+    try {
+      const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
+      await window.AutoVid.apiFetch(endpoint, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      window.location.href = nextUrl || "/dashboard";
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.style.display = "block";
+      submitBtn.disabled = false;
+    }
+  });
+})();
+</script>
+{% endblock %}

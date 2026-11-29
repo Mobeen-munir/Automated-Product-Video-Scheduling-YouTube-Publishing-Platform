@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Products - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Product Projects</h1>
+    <p class="page-subtitle">
+      Create products, upload multi-angle reference images, and attach finished product videos for YouTube scheduling.
+    </p>
+  </div>
+</div>
+
+<div class="grid-2" style="align-items: start;">
+  <section class="card">
+    <h2 class="card-title">Create New Product</h2>
+    <div id="product-form-error" class="alert alert-danger" style="display: none;"></div>
+    <form id="create-product-form">
+      <div class="form-group">
+        <label for="prod-name">Product Name *</label>
+        <input id="prod-name" type="text" required minlength="2" maxlength="200" placeholder="e.g., AeroPulse ANC Headphones" />
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="prod-sku">SKU / Model</label>
+          <input id="prod-sku" type="text" maxlength="80" placeholder="AP-ANC-2026" />
+        </div>
+        <div class="form-group">
+          <label for="prod-category">Category</label>
+          <input id="prod-category" type="text" maxlength="120" placeholder="Consumer Electronics" />
+        </div>
+        <div class="form-group">
+          <label for="prod-price">Price</label>
+          <input id="prod-price" type="text" maxlength="40" placeholder="$189.00" />
+        </div>
+        <div class="form-group">
+          <label for="prod-url">Product Store URL</label>
+          <input id="prod-url" type="url" maxlength="500" placeholder="https://yourstore.com/product" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="prod-desc">Product Description</label>
+        <textarea id="prod-desc" maxlength="5000" placeholder="Key features, specs, and promotional notes..."></textarea>
+      </div>
+      <button id="create-product-btn" type="submit" class="btn">Create Product</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Your Products ({{ products | length }})</h2>
+    {% if products | length == 0 %}
+    <div class="empty-state">
+      <p>No products created yet. Create your first product on the left to upload angle photos and finished videos.</p>
+    </div>
+    {% else %}
+    <div style="display: flex; flex-direction: column; gap: 0.9rem;">
+      {% for p in products %}
+      <div class="card" style="background: var(--bg-input); box-shadow: none; padding: 1rem;">
+        <div class="page-header" style="margin-bottom: 0.5rem;">
+          <div>
+            <div style="font-weight: 700; font-size: 1.05rem;">
+              <a href="/products/{{ p.id }}">{{ p.name }}</a>
+            </div>
+            <div class="hint">
+              {{ p.category or "Uncategorized" }}
+              {% if p.sku %} &middot; SKU: {{ p.sku }}{% endif %}
+              {% if p.price %} &middot; {{ p.price }}{% endif %}
+            </div>
+          </div>
+          <div class="btn-row">
+            <a class="btn btn-sm" href="/products/{{ p.id }}">Open Project</a>
+            <button type="button" class="btn btn-danger btn-sm js-delete-product" data-product-id="{{ p.id }}">Delete</button>
+          </div>
+        </div>
+        {% if p.description %}
+          <p class="hint" style="margin: 0.4rem 0 0.65rem;">{{ p.description[:180] }}{{ "..." if p.description | length > 180 else "" }}</p>
+        {% endif %}
+        <div class="btn-row">
+          <span class="badge badge-draft">{{ p.images | length }} Angle Image(s)</span>
+          <span class="badge badge-scheduled">{{ p.video_count }} Video(s)</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById("create-product-form");
+  const errBox = document.getElementById("product-form-error");
+  const btn = document.getElementById("create-product-btn");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errBox.style.display = "none";
+    btn.disabled = true;
+
+    try {
+      const created = await window.AutoVid.apiFetch("/api/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("prod-name").value,
+          sku: document.getElementById("prod-sku").value || null,
+          category: document.getElementById("prod-category").value || null,
+          price: document.getElementById("prod-price").value || null,
+          product_url: document.getElementById("prod-url").value || null,
+          description: document.getElementById("prod-desc").value || "",
+        }),
+      });
+      window.AutoVid.showToast("Product created!", "success");
+      window.location.href = `/products/${created.id}`;
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.style.display = "block";
+      btn.disabled = false;
+    }
+  });
+
+  document.querySelectorAll(".js-delete-product").forEach((delBtn) => {
+    delBtn.addEventListener("click", async () => {
+      if (!confirm("Delete this product and all its images and videos?")) return;
+      try {
+        await window.AutoVid.apiFetch(`/api/products/${delBtn.dataset.productId}`, { method: "DELETE" });
+        window.AutoVid.showToast("Product deleted.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Publishing Dashboard</h1>
+    <p class="page-subtitle">
+      Track uploaded product videos, manage scheduled YouTube releases, and monitor worker status.
+    </p>
+  </div>
+  <div class="btn-row">
+    <a class="btn btn-secondary" href="/channels">Connect YouTube ({{ channels | length }})</a>
+    <a class="btn" href="/products">+ New Product / Upload Video</a>
+  </div>
+</div>
+
+{% if channels | length == 0 %}
+<div class="alert alert-warn">
+  <strong>No YouTube channel connected yet.</strong>
+  <a href="/channels">Connect a YouTube channel (or Demo Channel)</a> before scheduling videos for automatic publication.
+</div>
+{% endif %}
+
+<section class="stats-grid" aria-label="Video status summary">
+  <div class="stat-card">
+    <div class="stat-label">Total Videos</div>
+    <div class="stat-value">{{ counts.all }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Drafts</div>
+    <div class="stat-value">{{ counts.draft }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Scheduled</div>
+    <div class="stat-value" style="color: #7dd3fc;">{{ counts.scheduled }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Publishing</div>
+    <div class="stat-value" style="color: #fcd34d;">{{ counts.publishing }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Published</div>
+    <div class="stat-value" style="color: #6ee7b7;">{{ counts.published }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Failed</div>
+    <div class="stat-value" style="color: #fca5a5;">{{ counts.failed }}</div>
+  </div>
+</section>
+
+<div class="card">
+  <div class="page-header" style="margin-bottom: 0.75rem;">
+    <div class="filter-bar" role="navigation" aria-label="Filter videos by status">
+      {% for st in ["all", "draft", "scheduled", "publishing", "published", "failed"] %}
+        <a
+          class="filter-pill {{ 'active' if status_filter == st else '' }}"
+          href="/dashboard?status={{ st }}"
+        >
+          {{ st | capitalize }} ({{ counts[st] }})
+        </a>
+      {% endfor %}
+    </div>
+    <span class="hint">Products: {{ products_count }}</span>
+  </div>
+
+  {% if videos | length == 0 %}
+  <div class="empty-state">
+    <p>No videos match this filter yet.</p>
+    <a class="btn" href="/products">Go to Products to Upload a Finished Video</a>
+  </div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Video &amp; Product</th>
+          <th>Channel &amp; Visibility</th>
+          <th>Status</th>
+          <th>Schedule / Published</th>
+          <th>YouTube Link / Notes</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in videos %}
+        <tr>
+          <td>
+            <div style="font-weight: 600;">
+              <a href="/videos/{{ v.id }}">{{ v.yt_title }}</a>
+            </div>
+            <div class="hint">
+              Product: <a href="/products/{{ v.product_id }}">{{ v.product_name }}</a> &middot;
+              {{ v.original_filename }} ({{ "%.1f" | format(v.file_size_bytes / 1048576 if v.file_size_bytes >= 104857 else 0.1) }} MB)
+            </div>
+          </td>
+          <td>
+            <div>{{ v.youtube_channel_title or "Unassigned" }}</div>
+            <span class="hint">{{ v.yt_visibility | capitalize }}</span>
+          </td>
+          <td>
+            <span class="badge badge-{{ v.status }}">{{ v.status }}</span>
+            {% if v.is_demo_publish %}
+              <div><span class="badge badge-demo" style="margin-top: 0.3rem;">Demo Simulated</span></div>
+            {% endif %}
+          </td>
+          <td>
+            {% if v.status == "published" and v.published_at %}
+              <div data-iso-time="{{ v.published_at.isoformat() }}">{{ v.published_at }}</div>
+            {% elif v.scheduled_for %}
+              <div data-iso-time="{{ v.scheduled_for.isoformat() }}">{{ v.scheduled_for }}</div>
+            {% else %}
+              <span class="hint">Not scheduled</span>
+            {% endif %}
+            {% if v.latest_job %}
+              <div class="hint">Attempts: {{ v.latest_job.attempts }}/{{ v.latest_job.max_attempts }}</div>
+            {% endif %}
+          </td>
+          <td style="max-width: 260px;">
+            {% if v.youtube_video_url %}
+              {% if v.is_demo_publish %}
+                <a href="{{ v.youtube_video_url }}">View Demo Result ({{ v.youtube_video_id }})</a>
+              {% else %}
+                <a href="{{ v.youtube_video_url }}" target="_blank" rel="noopener noreferrer">
+                  Watch on YouTube ({{ v.youtube_video_id }})
+                </a>
+              {% endif %}
+            {% endif %}
+            {% if v.last_error %}
+              <div class="hint" style="color: #fca5a5; margin-top: 0.25rem;">{{ v.last_error }}</div>
+            {% endif %}
+          </td>
+          <td>
+            <div class="btn-row">
+              <a class="btn btn-secondary btn-sm" href="/videos/{{ v.id }}">Preview / Edit</a>
+              {% if v.status in ["draft", "scheduled", "failed"] %}
+              <button
+                type="button"
+                class="btn btn-sm js-open-schedule"
+                data-video-id="{{ v.id }}"
+                data-video-title="{{ v.yt_title }}"
+                data-channel-id="{{ v.youtube_channel_id or '' }}"
+                data-scheduled-for="{{ v.scheduled_for.isoformat() if v.scheduled_for else '' }}"
+              >
+                {{ "Reschedule" if v.status == "scheduled" else "Schedule" }}
+              </button>
+              {% endif %}
+              {% if v.status == "scheduled" %}
+              <button type="button" class="btn btn-secondary btn-sm js-cancel-video" data-video-id="{{ v.id }}">
+                Cancel
+              </button>
+              {% endif %}
+              {% if v.status == "failed" %}
+              <button type="button" class="btn btn-secondary btn-sm js-retry-video" data-video-id="{{ v.id }}">
+                Retry Now
+              </button>
+              {% endif %}
+              {% if v.status != "publishing" %}
+              <button type="button" class="btn btn-danger btn-sm js-delete-video" data-video-id="{{ v.id }}">
+                Delete
+              </button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Quick Schedule Modal -->
+<div id="schedule-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+  <div class="modal-panel">
+    <h2 id="schedule-modal-title" class="card-title">Schedule YouTube Publication</h2>
+    <p id="schedule-modal-subtitle" class="hint" style="margin-bottom: 1rem;"></p>
+    <form id="schedule-modal-form">
+      <input type="hidden" id="modal-video-id" />
+      <div class="form-group">
+        <label for="modal-channel-id">YouTube Channel</label>
+        <select id="modal-channel-id" required>
+          <option value="">Select a connected channel...</option>
+          {% for ch in channels %}
+            <option value="{{ ch.id }}" {{ 'disabled' if ch.requires_reconnect else '' }}>
+              {{ ch.channel_title }}{{ ' (Needs Reconnect)' if ch.requires_reconnect else '' }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="modal-scheduled-for">Publish Date &amp; Time (Your Local Timezone)</label>
+        <input id="modal-scheduled-for" type="datetime-local" required />
+      </div>
+      <div class="btn-row" style="justify-content: flex-end; margin-top: 1rem;">
+        <button id="modal-close-btn" type="button" class="btn btn-secondary">Close</button>
+        <button id="modal-save-btn" type="submit" class="btn">Save Schedule</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const modal = document.getElementById("schedule-modal");
+  const modalVideoId = document.getElementById("modal-video-id");
+  const modalSubtitle = document.getElementById("schedule-modal-subtitle");
+  const modalChannel = document.getElementById("modal-channel-id");
+  const modalTime = document.getElementById("modal-scheduled-for");
+  const modalForm = document.getElementById("schedule-modal-form");
+
+  document.querySelectorAll(".js-open-schedule").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      modalVideoId.value = btn.dataset.videoId;
+      modalSubtitle.textContent = btn.dataset.videoTitle;
+      if (btn.dataset.channelId) {
+        modalChannel.value = btn.dataset.channelId;
+      }
+      modalTime.value = window.AutoVid.toLocalInputValue(btn.dataset.scheduledFor || "");
+      modal.classList.add("open");
+    });
+  });
+
+  document.getElementById("modal-close-btn").addEventListener("click", () => {
+    modal.classList.remove("open");
+  });
+
+  modalForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const vid = modalVideoId.value;
+    const utcIso = window.AutoVid.localInputToUtcIso(modalTime.value);
+    if (!utcIso) {
+      window.AutoVid.showToast("Please pick a valid date and time.", "error");
+      return;
+    }
+    try {
+      await window.AutoVid.apiFetch(`/api/videos/${vid}/schedule`, {
+        method: "POST",
+        body: JSON.stringify({
+          youtube_channel_id: modalChannel.value,
+          scheduled_for: utcIso,
+        }),
+      });
+      window.AutoVid.showToast("Video scheduled successfully.", "success");
+      window.location.reload();
+    } catch (err) {
+      window.AutoVid.showToast(err.message, "error");
+    }
+  });
+
+  document.querySelectorAll(".js-cancel-video").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await window.AutoVid.apiFetch(`/api/videos/${btn.dataset.videoId}/cancel`, { method: "POST" });
+        window.AutoVid.showToast("Scheduled publication cancelled.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+
+  document.querySelectorAll(".js-retry-video").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await window.AutoVid.apiFetch(`/api/videos/${btn.dataset.videoId}/retry`, { method: "POST" });
+        window.AutoVid.showToast("Queued for immediate retry.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+
+  document.querySelectorAll(".js-delete-video").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Delete this video and its stored media file?")) return;
+      try {
+        await window.AutoVid.apiFetch(`/api/videos/${btn.dataset.videoId}`, { method: "DELETE" });
+        window.AutoVid.showToast("Video deleted.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+
+  // Gentle auto-refresh if any videos are actively scheduled or publishing
+  const activeStatuses = {{ (counts.scheduled + counts.publishing) | tojson }};
+  if (activeStatuses > 0) {
+    setInterval(() => {
+      if (!modal.classList.contains("open")) {
+        window.location.reload();
+      }
+    }, 15000);
+  }
+})();
+</script>
+{% endblock %}

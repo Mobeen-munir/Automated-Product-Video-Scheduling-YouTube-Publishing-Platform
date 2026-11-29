@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}YouTube Channels - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Connected YouTube Channels</h1>
+    <p class="page-subtitle">
+      Authorize your YouTube channel via Google OAuth 2.0 so the background worker can publish scheduled videos automatically.
+    </p>
+  </div>
+</div>
+
+{% if connected_notice %}
+<div class="alert alert-success" role="status">
+  Connected YouTube channel: <strong>{{ connected_notice }}</strong>.
+</div>
+{% endif %}
+
+{% if oauth_error %}
+<div class="alert alert-danger" role="alert">
+  <strong>OAuth Error:</strong> {{ oauth_error }}
+</div>
+{% endif %}
+
+<div class="grid-2" style="align-items: start;">
+  <section class="card">
+    <h2 class="card-title">Connect a Channel</h2>
+
+    <div style="margin-bottom: 1.25rem;">
+      <h3 style="margin: 0 0 0.4rem; font-size: 0.98rem;">Google OAuth 2.0 (Real YouTube Publishing)</h3>
+      {% if google_oauth_configured %}
+        <p class="hint" style="margin-top: 0;">
+          Least-privilege scopes requested: <code>youtube.upload</code> and <code>youtube.readonly</code>.
+          Access and refresh tokens are encrypted at rest on the server and never exposed to the browser.
+        </p>
+        <button id="connect-google-btn" type="button" class="btn">Connect YouTube via Google OAuth</button>
+      {% else %}
+        <div class="alert alert-warn" style="margin-bottom: 0.65rem;">
+          <strong>Google OAuth not configured yet.</strong>
+          Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in your <code>.env</code> file to enable live YouTube uploads.
+        </div>
+        <button type="button" class="btn" disabled>Connect YouTube via Google OAuth (Credentials Required)</button>
+      {% endif %}
+    </div>
+
+    {% if demo_mode %}
+    <div style="border-top: 1px solid var(--border); padding-top: 1rem;">
+      <h3 style="margin: 0 0 0.4rem; font-size: 0.98rem;">Demo Channel (Local Simulation)</h3>
+      <p class="hint" style="margin-top: 0;">
+        Explore scheduling, background job execution, and status transitions without Google Cloud credentials.
+        Demo channels are clearly badged and do not upload to live YouTube.
+      </p>
+      <form id="demo-connect-form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="demo-title">Demo Channel Name</label>
+            <input id="demo-title" type="text" value="My Storefront Studio" required maxlength="120" />
+          </div>
+          <div class="form-group">
+            <label for="demo-handle">Handle</label>
+            <input id="demo-handle" type="text" value="@mystorefront" required maxlength="60" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-secondary">Connect Demo Channel</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Your Connected Channels ({{ channels | length }})</h2>
+    {% if channels | length == 0 %}
+      <div class="empty-state">No channels connected yet.</div>
+    {% else %}
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        {% for ch in channels %}
+        <div class="card" style="background: var(--bg-input); box-shadow: none; padding: 0.95rem;">
+          <div class="page-header" style="margin-bottom: 0.35rem;">
+            <div>
+              <div style="font-weight: 700;">
+                {{ ch.channel_title }}
+                {% if ch.is_demo %}
+                  <span class="badge badge-demo">Demo</span>
+                {% endif %}
+                {% if ch.requires_reconnect %}
+                  <span class="badge badge-failed">Reconnect Required</span>
+                {% endif %}
+              </div>
+              <div class="hint">
+                ID: <code>{{ ch.channel_id }}</code>
+                {% if ch.channel_handle %} &middot; {{ ch.channel_handle }}{% endif %}
+              </div>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm js-disconnect-ch" data-channel-id="{{ ch.id }}">
+              Disconnect
+            </button>
+          </div>
+          {% if ch.last_error %}
+            <div class="hint" style="color: #fca5a5;">{{ ch.last_error }}</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card" style="margin-top: 1.25rem;">
+  <h2 class="card-title">Google Cloud &amp; YouTube API Setup Checklist (Required for Production)</h2>
+  <ol style="margin: 0; padding-left: 1.25rem; color: var(--text-muted); font-size: 0.92rem;">
+    <li>Create or select a project in <strong>Google Cloud Console</strong> and enable the <strong>YouTube Data API v3</strong>.</li>
+    <li>Configure the <strong>OAuth consent screen</strong> (External or Internal) and add scopes <code>https://www.googleapis.com/auth/youtube.upload</code> and <code>https://www.googleapis.com/auth/youtube.readonly</code>.</li>
+    <li>While the consent screen is in <strong>Testing</strong> status, add your Google account(s) under <strong>Test users</strong> (Google limits unverified apps to 100 test users; unverified public uploads may be locked to private until Google verification completes).</li>
+    <li>Create an <strong>OAuth 2.0 Client ID (Web application)</strong> and add authorized redirect URI: <code>{{ google_redirect_uri }}</code>.</li>
+    <li>Copy the Client ID and Client Secret into <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in <code>.env</code> and restart the app and worker.</li>
+    <li>Note YouTube Data API default quota is <strong>10,000 units/day</strong> (a video upload costs ~1,600 units, allowing ~6 uploads/day without a quota increase request).</li>
+  </ol>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const googleBtn = document.getElementById("connect-google-btn");
+  if (googleBtn) {
+    googleBtn.addEventListener("click", async () => {
+      try {
+        const res = await window.AutoVid.apiFetch("/api/youtube/oauth/start");
+        window.location.href = res.auth_url;
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  }
+
+  const demoForm = document.getElementById("demo-connect-form");
+  if (demoForm) {
+    demoForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await window.AutoVid.apiFetch("/api/youtube/demo-connect", {
+          method: "POST",
+          body: JSON.stringify({
+            channel_title: document.getElementById("demo-title").value,
+            channel_handle: document.getElementById("demo-handle").value,
+          }),
+        });
+        window.AutoVid.showToast("Demo channel connected.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  }
+
+  document.querySelectorAll(".js-disconnect-ch").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Disconnect this YouTube channel?")) return;
+      try {
+        await window.AutoVid.apiFetch(`/api/youtube/channels/${btn.dataset.channelId}`, {
+          method: "DELETE",
+        });
+        window.AutoVid.showToast("Channel disconnected.", "success");
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

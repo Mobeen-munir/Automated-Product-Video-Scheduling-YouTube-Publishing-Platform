@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ '/dashboard' if user else '/login' }}">
+        <span class="brand-mark" aria-hidden="true">AV</span>
+        <span>{{ app_name }}</span>
+      </a>
+
+      {% if user %}
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a class="nav-link {{ 'active' if active_nav == 'dashboard' else '' }}" href="/dashboard">Dashboard</a>
+        <a class="nav-link {{ 'active' if active_nav == 'products' else '' }}" href="/products">Products</a>
+        <a class="nav-link {{ 'active' if active_nav == 'channels' else '' }}" href="/channels">YouTube Channels</a>
+      </nav>
+      {% endif %}
+
+      <div class="topbar-right">
+        {% if storage_mode == 'local' %}
+          <span class="env-pill warn" title="R2 credentials not set; storing private media locally with HMAC-signed URLs.">
+            Local Dev Storage
+          </span>
+        {% else %}
+          <span class="env-pill ok" title="Storing private media in Cloudflare R2">
+            Cloudflare R2
+          </span>
+        {% endif %}
+
+        {% if not google_oauth_configured and demo_mode %}
+          <span class="env-pill warn" title="Google OAuth not configured; demo channel simulation available.">
+            Demo Mode Active
+          </span>
+        {% endif %}
+
+        {% if user %}
+          <span class="hint">{{ user.full_name }}</span>
+          <button id="logout-btn" type="button" class="btn btn-secondary btn-sm">Logout</button>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

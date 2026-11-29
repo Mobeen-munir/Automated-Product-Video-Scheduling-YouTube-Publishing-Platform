@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="hint"><a href="/products">&larr; All Products</a></div>
+    <h1 class="page-title">{{ product.name }}</h1>
+    <p class="page-subtitle">
+      {{ product.category or "Product Project" }}
+      {% if product.sku %} &middot; SKU: {{ product.sku }}{% endif %}
+      {% if product.price %} &middot; {{ product.price }}{% endif %}
+    </p>
+  </div>
+  <a class="btn btn-secondary" href="/dashboard">View Dashboard</a>
+</div>
+
+<div class="grid-2" style="align-items: start;">
+  <!-- Left Column: Multi-Angle Product Images + Product Metadata -->
+  <div>
+    <section class="card">
+      <h2 class="card-title">Multi-Angle Product Images ({{ product.images | length }})</h2>
+      <p class="hint" style="margin-top: 0;">
+        Upload photos from different angles (Front, Side, Back, Packaging). You can also use any uploaded image as a YouTube video thumbnail.
+      </p>
+
+      <div id="image-upload-error" class="alert alert-danger" style="display: none;"></div>
+
+      <form id="image-upload-form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="img-angle">Angle Label</label>
+            <input id="img-angle" type="text" value="Front" maxlength="80" placeholder="Front, Left Side, Top..." />
+          </div>
+          <div class="form-group">
+            <label for="img-files">Select Image(s) (JPG, PNG, WebP &le; {{ max_image_size_mb }} MB)</label>
+            <input id="img-files" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple required />
+          </div>
+        </div>
+        <button id="img-upload-btn" type="submit" class="btn btn-secondary">Upload Angle Image(s)</button>
+      </form>
+
+      {% if product.images | length == 0 %}
+      <div class="empty-state" style="padding: 1.5rem 0.5rem;">
+        No product angle images uploaded yet.
+      </div>
+      {% else %}
+      <div class="image-grid" style="margin-top: 1rem;">
+        {% for img in product.images %}
+        <div class="image-card">
+          <img src="{{ img.preview_url }}" alt="{{ product.name }} - {{ img.angle_label }}" loading="lazy" />
+          <div class="image-card-body">
+            <div>
+              <div style="font-weight: 600; font-size: 0.85rem;">{{ img.angle_label }}</div>
+              <div class="hint" style="font-size: 0.72rem;">{{ img.original_filename }}</div>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm js-delete-img" data-image-id="{{ img.id }}">Remove</button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Product Details</h2>
+      <form id="update-product-form">
+        <div class="form-group">
+          <label for="edit-prod-name">Product Name</label>
+          <input id="edit-prod-name" type="text" value="{{ product.name }}" required minlength="2" maxlength="200" />
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="edit-prod-sku">SKU</label>
+            <input id="edit-prod-sku" type="text" value="{{ product.sku or '' }}" maxlength="80" />
+          </div>
+          <div class="form-group">
+            <label for="edit-prod-price">Price</label>
+            <input id="edit-prod-price" type="text" value="{{ product.price or '' }}" maxlength="40" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="edit-prod-desc">Description</label>
+          <textarea id="edit-prod-desc" maxlength="5000">{{ product.description }}</textarea>
+        </div>
+        <button type="submit" class="btn btn-secondary">Save Product Info</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Right Column: Upload Finished Video -->
+  <section class="card">
+    <h2 class="card-title">Upload Finished Product Video</h2>
+    <div class="alert alert-info">
+      Generate or edit your promotional video in your preferred external video tool, then upload the finished file here
+      for private {{ "Cloudflare R2" if storage_mode == "r2" else "local dev" }} storage and automated YouTube publishing.
+    </div>
+
+    <div id="video-upload-error" class="alert alert-danger" style="display: none;"></div>
+
+    <form id="video-upload-form">
+      <div class="form-group">
+        <label for="vid-file">Finished Video File * (MP4, MOV, WebM, MKV, AVI &le; {{ max_video_size_mb }} MB)</label>
+        <input id="vid-file" type="file" accept=".mp4,.mov,.webm,.mkv,.avi,video/mp4,video/quicktime,video/webm" required />
+      </div>
+
+      <div class="form-group">
+        <label for="vid-title">YouTube Title * <span id="title-counter" class="hint">(0/100)</span></label>
+        <input id="vid-title" type="text" required maxlength="100" value="{{ product.name }} - Product Promo" />
+      </div>
+
+      <div class="form-group">
+        <label for="vid-desc">YouTube Description</label>
+        <textarea id="vid-desc" maxlength="5000">{{ product.description }}</textarea>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="vid-tags">Tags (comma-separated)</label>
+          <input id="vid-tags" type="text" maxlength="500" placeholder="product review, demo, launch" />
+        </div>
+        <div class="form-group">
+          <label for="vid-visibility">YouTube Visibility</label>
+          <select id="vid-visibility">
+            <option value="private">Private</option>
+            <option value="unlisted">Unlisted</option>
+            <option value="public" selected>Public</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="vid-thumb">Optional Custom Thumbnail (from Product Images)</label>
+          <select id="vid-thumb">
+            <option value="">Auto-generated by YouTube</option>
+            {% for img in product.images %}
+              <option value="{{ img.id }}">{{ img.angle_label }} ({{ img.original_filename }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="vid-channel">Target YouTube Channel (for scheduling)</label>
+          <select id="vid-channel">
+            <option value="">Save as Draft (choose later)</option>
+            {% for ch in channels %}
+              <option value="{{ ch.id }}" {{ 'disabled' if ch.requires_reconnect else '' }}>
+                {{ ch.channel_title }}{{ ' (Needs Reconnect)' if ch.requires_reconnect else '' }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="vid-schedule">Optional Scheduled Publish Time (Your Local Timezone)</label>
+        <input id="vid-schedule" type="datetime-local" />
+        <span class="hint">Leave empty to upload as a Draft and schedule later.</span>
+      </div>
+
+      <div id="upload-progress-wrap" class="progress-wrap" aria-live="polite">
+        <div style="display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 0.35rem;">
+          <span id="upload-progress-label">Uploading...</span>
+          <span id="upload-progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="upload-progress-bar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top: 1rem;">
+        <button id="video-upload-btn" type="submit" class="btn">Upload Video</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<section class="card" style="margin-top: 1.35rem;">
+  <h2 class="card-title">Videos for {{ product.name }} ({{ videos | length }})</h2>
+  {% if videos | length == 0 %}
+  <div class="empty-state">No finished videos uploaded for this product yet.</div>
+  {% else %}
+  <div class="grid-2">
+    {% for v in videos %}
+    <div class="card" style="background: var(--bg-input); box-shadow: none;">
+      <div class="page-header" style="margin-bottom: 0.65rem;">
+        <div>
+          <div style="font-weight: 700;"><a href="/videos/{{ v.id }}">{{ v.yt_title }}</a></div>
+          <div class="hint">{{ v.original_filename }} &middot; {{ v.yt_visibility | capitalize }}</div>
+        </div>
+        <span class="badge badge-{{ v.status }}">{{ v.status }}</span>
+      </div>
+      <video class="video-player" controls preload="metadata" src="{{ v.preview_url }}"></video>
+      <div class="btn-row" style="margin-top: 0.75rem; justify-content: space-between;">
+        <span class="hint">
+          {% if v.scheduled_for %}
+            Scheduled: <span data-iso-time="{{ v.scheduled_for.isoformat() }}">{{ v.scheduled_for }}</span>
+          {% else %}
+            Draft
+          {% endif %}
+        </span>
+        <a class="btn btn-secondary btn-sm" href="/videos/{{ v.id }}">Manage &amp; Schedule</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const productId = {{ product.id | tojson }};
+  const maxVideoBytes = {{ max_video_size_mb | tojson }} * 1024 * 1024;
+  const maxImageBytes = {{ max_image_size_mb | tojson }} * 1024 * 1024;
+
+  // Title char counter
+  const titleInput = document.getElementById("vid-title");
+  const titleCounter = document.getElementById("title-counter");
+  const updateCount = () => {
+    titleCounter.textContent = `(${titleInput.value.length}/100)`;
+  };
+  titleInput.addEventListener("input", updateCount);
+  updateCount();
+
+  // Image upload
+  const imgForm = document.getElementById("image-upload-form");
+  const imgErr = document.getElementById("image-upload-error");
+  imgForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    imgErr.style.display = "none";
+    const files = document.getElementById("img-files").files;
+    if (!files.length) return;
+    for (const f of files) {
+      if (f.size > maxImageBytes) {
+        imgErr.textContent = `${f.name} exceeds the {{ max_image_size_mb }} MB image limit.`;
+        imgErr.style.display = "block";
+        return;
+      }
+    }
+
+    const fd = new FormData();
+    const angle = document.getElementById("img-angle").value.trim() || "Angle";
+    for (const f of files) {
+      fd.append("files", f);
+      fd.append("angle_labels", angle);
+    }
+
+    const btn = document.getElementById("img-upload-btn");
+    btn.disabled = true;
+    try {
+      await window.AutoVid.apiFetch(`/api/products/${productId}/images`, {
+        method: "POST",
+        body: fd,
+      });
+      window.AutoVid.showToast("Product image(s) uploaded.", "success");
+      window.location.reload();
+    } catch (err) {
+      imgErr.textContent = err.message;
+      imgErr.style.display = "block";
+      btn.disabled = false;
+    }
+  });
+
+  // Delete image
+  document.querySelectorAll(".js-delete-img").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await window.AutoVid.apiFetch(`/api/products/${productId}/images/${btn.dataset.imageId}`, {
+          method: "DELETE",
+        });
+        window.location.reload();
+      } catch (err) {
+        window.AutoVid.showToast(err.message, "error");
+      }
+    });
+  });
+
+  // Update product details
+  document.getElementById("update-product-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await window.AutoVid.apiFetch(`/api/products/${productId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: document.getElementById("edit-prod-name").value,
+          sku: document.getElementById("edit-prod-sku").value || null,
+          price: document.getElementById("edit-prod-price").value || null,
+          description: document.getElementById("edit-prod-desc").value,
+        }),
+      });
+      window.AutoVid.showToast("Product info updated.", "success");
+      window.location.reload();
+    } catch (err) {
+      window.AutoVid.showToast(err.message, "error");
+    }
+  });
+
+  // Video upload with XHR progress
+  const vidForm = document.getElementById("video-upload-form");
+  const vidErr = document.getElementById("video-upload-error");
+  const progressWrap = document.getElementById("upload-progress-wrap");
+  const progressBar = document.getElementById("upload-progress-bar");
+  const progressPct = document.getElementById("upload-progress-pct");
+  const progressLabel = document.getElementById("upload-progress-label");
+  const vidBtn = document.getElementById("video-upload-btn");
+
+  vidForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    vidErr.style.display = "none";
+
+    const fileInput = document.getElementById("vid-file");
+    const file = fileInput.files[0];
+    if (!file) {
+      vidErr.textContent = "Please choose a finished video file to upload.";
+      vidErr.style.display = "block";
+      return;
+    }
+
+    const allowedExt = [".mp4", ".mov", ".webm", ".mkv", ".avi"];
+    const lowerName = file.name.toLowerCase();
+    if (!allowedExt.some((ext) => lowerName.endsWith(ext))) {
+      vidErr.textContent = "Unsupported file extension. Use MP4, MOV, WebM, MKV, or AVI.";
+      vidErr.style.display = "block";
+      return;
+    }
+    if (file.size > maxVideoBytes) {
+      vidErr.textContent = `File exceeds the {{ max_video_size_mb }} MB size limit.`;
+      vidErr.style.display = "block";
+      return;
+    }
+
+    const schedLocal = document.getElementById("vid-schedule").value;
+    const channelId = document.getElementById("vid-channel").value;
+    if (schedLocal && !channelId) {
+      vidErr.textContent = "Please select a YouTube channel when setting a scheduled time.";
+      vidErr.style.display = "block";
+      return;
+    }
+
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("yt_title", titleInput.value.trim());
+    fd.append("yt_description", document.getElementById("vid-desc").value);
+    fd.append("yt_tags", document.getElementById("vid-tags").value);
+    fd.append("yt_visibility", document.getElementById("vid-visibility").value);
+    if (document.getElementById("vid-thumb").value) {
+      fd.append("thumbnail_image_id", document.getElementById("vid-thumb").value);
+    }
+    if (channelId) {
+      fd.append("youtube_channel_id", channelId);
+    }
+    if (schedLocal) {
+      fd.append("scheduled_for", window.AutoVid.localInputToUtcIso(schedLocal));
+    }
+
+    vidBtn.disabled = true;
+    progressWrap.classList.add("visible");
+    progressBar.style.width = "0%";
+    progressPct.textContent = "0%";
+    progressLabel.textContent = "Uploading to secure storage...";
+
+    try {
+      const created = await window.AutoVid.uploadWithProgress(
+        `/api/products/${productId}/videos`,
+        fd,
+        (loaded, total) => {
+          const pct = Math.min(100, Math.round((loaded / total) * 100));
+          progressBar.style.width = `${pct}%`;
+          progressPct.textContent = `${pct}%`;
+          if (pct === 100) {
+            progressLabel.textContent = "Validating and finalizing storage...";
+          }
+        }
+      );
+      window.AutoVid.showToast("Video uploaded successfully!", "success");
+      window.location.href = `/videos/${created.id}`;
+    } catch (err) {
+      vidErr.textContent = err.message;
+      vidErr.style.display = "block";
+      vidBtn.disabled = false;
+      progressWrap.classList.remove("visible");
+    }
+  });
+})();
+</script>
+{% endblock %}
